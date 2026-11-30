@@ -1,20 +1,115 @@
 # myportofolio_mobile
 
-MyPortfolio Mobile adalah aplikasi portofolio pribadi berbasis Flutter. Aplikasi ini menampilkan identitas pemilik serta tiga tombol menu, yaitu Lihat Proyek, Tambah Proyek, dan Logout. Setiap tombol memiliki warna berbeda dan menampilkan SnackBar saat ditekan.
+[![CI](https://github.com/Elbardio-hub/myportofolio_mobile/actions/workflows/main.yaml/badge.svg?branch=main)](https://github.com/Elbardio-hub/myportofolio_mobile/actions/workflows/main.yaml)
 
-## Getting Started
+MyPortfolio Mobile adalah aplikasi portofolio pribadi berbasis Flutter yang terhubung ke backend Django REST Framework (DRF). Aplikasi menampilkan identitas pemilik dan menu untuk melihat serta menambah **Experience** dan **Education**, menambah sertifikasi, serta login/logout dengan autentikasi token.
 
-This project is a starting point for a Flutter application.
+- **Backend Django (DRF):** <https://github.com/Elbardio-hub/myportofolio>
+- **Bagian yang diintegrasikan pada Assignment 9:** Education (`/api/v1/educations/`)
 
-A few resources to get you started if this is your first Flutter project:
+## Fitur
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+| Fitur | Endpoint | Autentikasi |
+| --- | --- | --- |
+| Daftar education (pull-to-refresh, loading/error/empty state) | `GET /api/v1/educations/` | Publik |
+| Detail education (seluruh field) | data dari daftar | Publik |
+| Tambah education | `POST /api/v1/educations/` | `Authorization: Token <key>` (superuser) |
+| Edit education *(ekstra)* | `PATCH /api/v1/educations/<id>/` | Token (superuser / grup Editor) |
+| Hapus education *(ekstra)* | `DELETE /api/v1/educations/<id>/` | Token (superuser) |
+| Login / logout | `POST /api/v1/auth/token/`, `POST /api/v1/auth/logout/` | username + password / Token |
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Jika server membalas **401** (misalnya token dihapus lewat Django Admin), aplikasi menghapus sesi, menampilkan SnackBar, lalu meminta login kembali. Setelah login ulang, data formulir yang sudah diisi langsung dikirim ulang.
+
+## Setup
+
+### Prasyarat
+
+- Flutter **3.47.9** (stable, Dart 3.13.7). Versi ini sama dengan yang di-pin di CI.
+- Python 3.12+ untuk backend Django.
+
+### 1. Jalankan backend Django
+
+```bash
+git clone https://github.com/Elbardio-hub/myportofolio.git
+cd myportofolio
+python -m venv env
+env\Scripts\activate            # macOS/Linux: source env/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py createsuperuser   # hanya superuser yang boleh menambah/menghapus education
+python manage.py runserver
+```
+
+Endpoint education memakai `TokenAuthentication` (di urutan pertama) dan `SessionAuthentication`, sehingga request dari Flutter cukup membawa header `Authorization: Token <key>`.
+
+### 2. Generate kode JSON (`build_runner`)
+
+Berkas `*.g.dart` tidak di-commit (ada di `.gitignore`), jadi wajib di-generate setelah clone dan setiap kali model di `lib/models/` berubah:
+
+```bash
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+# atau selama development: dart run build_runner watch --delete-conflicting-outputs
+```
+
+### 3. Jalankan aplikasi dengan `API_BASE_URL`
+
+Base URL dibaca dari `--dart-define=API_BASE_URL` (lihat [lib/config.dart](lib/config.dart)). Nilai default-nya `http://10.0.2.2:8000`, yaitu alamat komputer host jika dilihat dari Android emulator.
+
+```bash
+# Android emulator (memakai default http://10.0.2.2:8000)
+flutter run
+
+# Chrome / web
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+
+# Perangkat fisik di jaringan yang sama (jalankan Django dengan runserver 0.0.0.0:8000
+# dan tambahkan IP tersebut ke ALLOWED_HOSTS)
+flutter run --dart-define=API_BASE_URL=http://<IP-komputer>:8000
+```
+
+### 4. Verifikasi end-to-end
+
+1. Tanpa login, buka **Lihat Education** (kartu di halaman utama atau menu drawer **Education**). Daftar tampil karena GET bersifat publik.
+2. Tekan **Tambah Education** (kartu, drawer, atau tombol **Tambah** di daftar). Aplikasi meminta login dulu; login memakai akun superuser.
+3. Isi formulir lalu tekan **Save**. Dialog konfirmasi muncul, lalu daftar education dibuka/disegarkan sehingga entri baru langsung terlihat. Cek juga di `http://localhost:8000/education/` atau `http://localhost:8000/api/v1/educations/`.
+4. Uji 401: login di Flutter, hapus token user di Django Admin (**Auth Token › Tokens**), lalu kirim formulir. Aplikasi menghapus sesi dan membuka halaman login lagi.
+5. Logout lewat kartu **Logout** atau menu drawer.
+
+### 5. Pemeriksaan kualitas (sama seperti CI)
+
+```bash
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze lib test
+flutter test
+flutter build apk --release
+```
+
+## CI/CD
+
+Workflow [.github/workflows/main.yaml](.github/workflows/main.yaml) berjalan setiap push ke `main` dan setiap pull request:
+
+1. **`build`**: memanggil reusable workflow `very_good_workflows` (`flutter_package.yml@v2`) dengan Flutter 3.47.9. Job ini menjalankan `flutter pub get`, `build_runner`, pemeriksaan format, `flutter analyze`, dan `very_good test` dengan coverage (berkas `*.g.dart` dikecualikan).
+2. **`build_apk`**: berjalan hanya jika `build` lulus. Job ini menyiapkan JDK 17 dan Flutter 3.47.9, menjalankan `build_runner`, membangun `flutter build apk --release`, lalu mengunggah artefak **`app-release-apk`** yang bisa diunduh dari halaman run di tab **Actions**.
+
+## Struktur Kode
+
+```text
+lib/
+├── config.dart                 # API_BASE_URL dari --dart-define
+├── main.dart                   # MultiProvider: ApiClient + AuthState
+├── models/                     # Model @JsonSerializable (Experience, Education)
+├── services/
+│   ├── api_client.dart         # HTTP client DRF + ApiException
+│   └── auth_state.dart         # Token sesi (ChangeNotifier)
+├── screens/                    # Halaman: menu, login, list/detail/form
+└── widgets/                    # ItemCard, LeftDrawer, auth_guard, api_error_handler
+test/
+├── models/                     # Unit test model
+├── services/                   # Unit test ApiClient dengan MockClient
+├── screens/                    # Widget test list, detail, form
+└── widget_test.dart            # Widget test halaman utama & navigasi
+```
 
 ### Tugas Individu 7
 1. Widget tree adalah strutur pohon yang menggmabarkan bagaimana seluruh widget disusun untuk membuat suatu aplikasi flutter. Setiap widget dapat memiliki anak (child), widget yang berada di dalam widget tersebut (nested) dan induk(parent), widget yang membungkus widget tsb. Contohnya, widget Row dapat memiliki beberapa Column, dan setiap Column dapat berisi Icon dan Text. Jika state suatu widget berubah, widget tersebut dan anak-anak yang terlibat dapat dibangun ulang.
@@ -57,3 +152,25 @@ Memilih jenis input atau papan ketik saja belum cukup karena `keyboardType: Text
 
 ### AI Disclosure
 Menggunakan gemini untuk memahami tutorial lebih dalam dan agar bisa mengimplementasikannya di Tugas Individu 8 dengan baik dan memeriksa pekerjaan hasil Tugas Individu 8 dan memabantu terkait dengan synatx serta jika ada yg error.
+
+### Tugas Individu 9
+
+1. **`@JsonSerializable(fieldRename: FieldRename.snake)` dan `@JsonKey(includeToJson: false)` vs `Map<String, dynamic>` mentah.**
+   Dengan model, kontrak data dengan `EducationSerializer` ditulis **satu kali** di [lib/models/education.dart](lib/models/education.dart). `FieldRename.snake` otomatis memetakan nama Dart `startedYear` ke key DRF `started_year`, sehingga tidak ada string key yang diketik ulang di setiap widget. Kompiler juga memeriksa tipe (`int startedYear`, `int? endedYear`), dan data mentah langsung diubah menjadi objek yang aman dipakai UI. `@JsonKey(includeToJson: false)` dipasang pada field yang ditetapkan server (`id`, `is_ongoing`, `is_starred`, `star_count`, `starred_by_names`): field ini **dibaca** dari respons tetapi **tidak pernah dikirim** di body POST/PATCH. Field opsional diberi default (`description = ''`, `starCount = 0`), jadi respons yang tidak memuat field tersebut tidak membuat aplikasi crash.
+   **Bug yang dicegah di model Education:** kalau widget menyusun Map manual dan salah mengetik `'end_year'` alih-alih `'ended_year'`, DRF **diam-diam mengabaikan** key yang tidak dikenal, menyimpan `ended_year = null`, dan membalas `201 Created`. Pendidikan yang sudah selesai jadi tersimpan sebagai "Sedang ditempuh" tanpa ada error sama sekali. Dengan model, key dihasilkan dari nama field oleh generator, dan unit test `toJson sends only writable fields in snake_case` mengunci bentuk body-nya. Bug kedua yang dicegah: Map hasil `jsonDecode` yang dipakai ulang untuk PATCH ikut membawa `id`, `star_count`, dan `is_ongoing`, sehingga client terlihat seolah-olah boleh mengubah nilai yang sebenarnya dihitung server.
+
+2. **`Future` di `initState()` dan `ApiException` vs `null`.**
+   `build()` bisa dipanggil berkali-kali: setiap `setState`, keyboard muncul (MediaQuery berubah), tema berubah, parent rebuild, atau hot reload. Jika `getEducations()` dipanggil di `build()`, setiap rebuild membuat `Future` baru, yang berarti **request HTTP baru**. `FutureBuilder` lalu menganggapnya future berbeda dan kembali ke status `waiting`, sehingga spinner berkedip, kuota/baterai terbuang, dan server dibanjiri request (bisa menjadi loop jika hasilnya memicu rebuild). `initState()` hanya berjalan sekali per `State`, jadi request awal terkirim sekali. Refresh dilakukan secara eksplisit lewat `_reload()` yang membuat future baru di dalam `setState` (dipakai oleh `RefreshIndicator` dan tombol **Retry**).
+   `ApiClient` melempar `ApiException` karena `null` menghilangkan informasi **mengapa** request gagal dan mencampuradukkan "tidak ada data" dengan "terjadi error". Contohnya, jika `getEducations()` mengembalikan `null`/`[]` saat server 500, layar menampilkan "Belum ada data education", padahal server sedang bermasalah. Dengan exception, `FutureBuilder` masuk ke `snapshot.hasError` (layar error + Retry). Pemanggil juga bisa bercabang berdasarkan `statusCode`: 401 menghapus sesi dan meminta login ulang, 403/400 menampilkan pesan DRF (`userMessage`, misalnya `school: This field may not be blank.`). Tipe kembalian tetap non-nullable (`Future<List<Education>>`), sehingga kode UI tidak dipenuhi pengecekan `null`.
+
+3. **`SessionAuthentication` vs `TokenAuthentication`.**
+   `SessionAuthentication` (Tutorial 04/07): setelah login, Django menyimpan sesi di database dan browser memegang cookie `sessionid` yang **dikirim otomatis** di setiap request. Karena cookie terkirim otomatis, situs lain bisa memicu request atas nama user (CSRF), sehingga request yang mengubah data wajib membawa token CSRF (`X-CSRFToken`). Mekanisme ini cocok untuk halaman web Django yang dirender server dan JavaScript `fetch` di template.
+   `TokenAuthentication` (Tutorial 10): client menukar username/password ke `POST /api/v1/auth/token/`, menyimpan token di memori (`AuthState`), lalu **secara eksplisit** mengirim `Authorization: Token <key>` di setiap request tulis. Header ini tidak dikirim otomatis oleh browser, sehingga tidak rentan CSRF dan tidak perlu token CSRF. Ini cocok untuk aplikasi mobile yang tidak punya cookie jar maupun alur CSRF ala browser. Token juga bisa dicabut (endpoint logout atau Django Admin), dan setelah itu request membalas 401.
+   Kedua mekanisme tetap aktif karena backend melayani **dua jenis client sekaligus**: halaman web Django (template + `fetch` dengan cookie sesi dan CSRF) dan aplikasi Flutter (token). DRF mencoba authenticator sesuai urutan dan memakai yang pertama berhasil. Menghapus Session akan merusak web, sedangkan menghapus Token akan merusak mobile. Pada endpoint education, `TokenAuthentication` sengaja diletakkan **pertama** karena DRF memakai authenticator pertama untuk header `WWW-Authenticate`. Jika `SessionAuthentication` yang pertama, token yang tidak valid akan diubah menjadi **403**, padahal aplikasi butuh **401** untuk tahu sesinya harus dihapus.
+
+4. **Pipeline `.github/workflows/main.yaml` dan `*.g.dart` di `.gitignore`.**
+   Job **`build`** memanggil reusable workflow `VeryGoodOpenSource/very_good_workflows/.github/workflows/flutter_package.yml@v2`. Di balik layar, job ini melakukan checkout, menyiapkan Flutter (di-pin ke 3.47.9 dengan cache), `flutter pub get`, lalu menjalankan input `setup` (`dart run build_runner build --delete-conflicting-outputs`) untuk membuat `*.g.dart`. Setelah itu job memeriksa format dengan `dart format --set-exit-if-changed lib test`, menganalisis statis dengan `flutter analyze lib test` (aturan `flutter_lints`; issue level info pun membuat job gagal), dan menjalankan seluruh unit/widget test dengan `very_good test --coverage --optimization --test-randomize-ordering-seed random`. Urutan test diacak supaya ketergantungan antar-test ketahuan, dan coverage dicek terhadap `min_coverage` dengan `*.g.dart` dikecualikan. Job **`build_apk`** memakai `needs: build`, jadi hanya berjalan jika semua pemeriksaan lulus. Job ini menyiapkan JDK 17 dan Flutter yang sama, menjalankan `build_runner`, `flutter build apk --release`, lalu mengunggah APK sebagai artefak **`app-release-apk`** yang bisa diunduh asisten dosen. Versi Flutter di-pin karena run Tutorial 10 gagal di langkah Analyze: CI otomatis memakai stable terbaru (3.50.1, Dart 3.14) yang berbeda dari versi pengembangan.
+   `*.g.dart` di-ignore karena berkas itu **turunan deterministik** dari model + versi generator di `pubspec.lock`, bukan kode yang ditulis tangan. Jika di-commit, setiap perubahan model menghasilkan diff berisik dan rawan konflik merge. Selain itu ada risiko berkas basi: field ditambah di model tetapi lupa generate ulang, dan kode lama yang ter-commit tetap terkompilasi. Sumber kebenarannya cukup model dan lockfile; CI selalu membuat ulang `*.g.dart` dari checkout bersih lewat langkah `setup`, sehingga kode hasil generate dijamin sesuai dengan source terbaru, dan ini sekaligus menguji bahwa proses codegen bisa dijalankan dari nol. Karena alasan yang sama, `*.g.dart` dikecualikan dari `analysis_options.yaml` dan dari laporan coverage.
+
+### AI Disclosure
+Menggunakan Claude untuk membantu memahami tutorial 10 dan memandu mengerjakan Tugas Individu 9

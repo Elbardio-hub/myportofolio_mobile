@@ -22,12 +22,22 @@ class AuthState extends ChangeNotifier {
 
     try {
       await _apiClient.logout(token: current);
-    } on ApiException {
-      // Server gagal mencabut token (misalnya token sudah tidak valid / 401).
-      // Abaikan saja: user tetap harus ter-logout di sisi aplikasi.
+    } on Exception {
+      // Server gagal mencabut token (token sudah tidak valid / 401, atau
+      // server tidak bisa dihubungi). Abaikan: user tetap harus ter-logout
+      // di sisi aplikasi.
     } finally {
-      _token = null;
-      notifyListeners();
+      clearSession();
     }
+  }
+
+  /// Menghapus token secara lokal tanpa menghubungi server.
+  ///
+  /// Dipakai setelah server membalas 401: token sudah tidak berlaku di server,
+  /// jadi tidak perlu (dan tidak bisa) dicabut lewat endpoint logout.
+  void clearSession() {
+    if (_token == null) return;
+    _token = null;
+    notifyListeners();
   }
 }

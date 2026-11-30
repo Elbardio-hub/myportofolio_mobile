@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:myportofolio_mobile/screens/education_form.dart';
+import 'package:myportofolio_mobile/screens/education_list_screen.dart';
 import 'package:myportofolio_mobile/screens/login_screen.dart';
 import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
@@ -25,6 +27,8 @@ class LeftDrawer extends StatelessWidget {
               children: [
                 Text(
                   'My Portfolio',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 30,
                     fontWeight: FontWeight.bold,
@@ -32,8 +36,12 @@ class LeftDrawer extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: 10),
+                // Dibatasi 2 baris agar tidak overflow di layar sempit atau
+                // saat ukuran font sistem diperbesar.
                 Text(
-                  'Explore personal experiences and certifications!',
+                  'Explore personal experiences, education, and certifications!',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 15, color: Colors.white),
                 ),
               ],
@@ -64,6 +72,30 @@ class LeftDrawer extends StatelessWidget {
                   builder: (context) => const ExperienceFormPage(),
                 ),
               );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.school_outlined),
+            title: const Text('Education'),
+            // Daftar education bersifat publik, tidak perlu login.
+            onTap: () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const EducationListScreen(),
+                ),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.post_add),
+            title: const Text('Add Education'),
+            // Navigasi ke form tambah education (wajib login).
+            onTap: () async {
+              final navigator = Navigator.of(context);
+              if (!await ensureLoggedIn(context)) return;
+              navigator.pop(); // tutup drawer
+              await pushEducationFormThenList(navigator);
             },
           ),
           ListTile(
